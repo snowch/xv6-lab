@@ -37,6 +37,7 @@ const { chromium, expect } = require("playwright/test"),
   }
   let phase = "a",
     corrupt = false,
+    blocked = false,
     connected = true;
   const legacyWorker = "",
     legacyHTML = "";
@@ -67,6 +68,12 @@ const { chromium, expect } = require("playwright/test"),
               : "text/javascript",
           })
           .end(body);
+        return;
+      }
+      if (blocked && name.endsWith("payload.txt")) {
+        res
+          .writeHead(503, { "Cache-Control": "no-store" })
+          .end("Temporary release interruption");
         return;
       }
       if (corrupt && name.endsWith("payload.txt")) {
@@ -163,6 +170,20 @@ const { chromium, expect } = require("playwright/test"),
     await expect(newer.locator("#app-status-open")).toHaveAccessibleName(
       /Different version saved offline/,
     );
+    blocked = true;
+    await newer.locator("#download-update").click();
+    await expect(newer.locator("#app-status-open")).toHaveAccessibleName(
+      /Different version saved offline.*paused/i,
+      { timeout: 30000 },
+    );
+    await expect(
+      newer.locator("#app-status-open [data-badge='ready']"),
+    ).toBeVisible();
+    await newer.locator("#cancel-download").click();
+    await expect(newer.locator("#app-status-open")).toHaveAccessibleName(
+      /Different version saved offline$/,
+    );
+    blocked = false;
     corrupt = true;
     await newer.locator("#download-update").click();
     await expect(newer.locator("#app-status-error")).toContainText(
@@ -279,6 +300,16 @@ const { chromium, expect } = require("playwright/test"),
       .evaluate((n) => (n.open = true));
     await staged.locator("#check-update").click();
     await expect(staged.locator("#download-update")).toBeEnabled();
+    blocked = true;
+    await staged.locator("#download-update").click();
+    await expect(
+      staged.locator("#app-status-open [data-badge='paused']"),
+    ).toBeVisible({ timeout: 30000 });
+    await staged.locator("#cancel-download").click();
+    await expect(
+      staged.locator("#app-status-open [data-badge='neutral']"),
+    ).toBeVisible();
+    blocked = false;
     await staged.locator("#download-update").click();
     await expect(staged.locator("#restart-update")).toBeVisible({
       timeout: 30000,
