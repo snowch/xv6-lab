@@ -100,6 +100,7 @@ const { chromium, expect } = require("playwright/test"),
     await button.tap();
     await p.locator("[data-start]").click();
     await phase("ready", "Code runner: ready");
+    await expect(p.locator("#code-runner-dialog [data-close]")).toBeFocused();
     await p.locator("#code-runner-dialog [data-close]").click();
     await expect(button).toBeFocused();
     await p.locator("#build-run").click();

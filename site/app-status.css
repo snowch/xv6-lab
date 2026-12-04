@@ -172,3 +172,33 @@ header button.lab-header-runner > #runner-summary { display: none !important; }
 
 
 .lab-header-update { position:absolute; top:-4px; right:-4px; color:var(--ink); font-size:12px; line-height:12px; font-weight:700; background:var(--paper); border-radius:50%; }
+
+/* Match the shared course code-runner popover, without changing other dialogs. */
+.code-runner-panel {
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box;
+  width: min(380px, calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+  overflow: auto; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; padding: 18px;
+  box-shadow: 0 8px 28px #0002; z-index: 80; font-size: .9rem;
+}
+.code-runner-panel::backdrop { background: transparent; pointer-events: none; }
+.code-runner-panel [hidden], .code-runner-panel[hidden] { display: none !important; }
+.code-runner-panel .status-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.code-runner-panel .status-heading h2 { font-size: 1.1rem; margin: 0; }
+.code-runner-panel p { margin: 10px 0; }
+.code-runner-panel .runner-setting-note { color: var(--muted); font-size: .83rem; line-height: 1.45; }
+.code-runner-panel .runner-timeout { display: block; font-weight: 600; margin-top: 14px; }
+.code-runner-panel select {
+  display: block; width: 100%; min-height: 44px; font: inherit; font-weight: 600;
+  color: var(--ink); background: var(--bg, var(--paper)); border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px; margin: 6px 0 0;
+}
+.code-runner-panel .status-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+.code-runner-panel button {
+  min-height: 44px; font: inherit; font-weight: 600; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 12px; cursor: pointer;
+}
+.code-runner-panel button:disabled { opacity: .6; cursor: default; }
+.code-runner-panel button:focus-visible, .code-runner-panel select:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+header button#code-runner-open[aria-expanded="true"] { background: color-mix(in srgb, currentColor 9%, transparent) !important; }

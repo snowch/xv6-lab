@@ -289,3 +289,70 @@ export function mountHeaderControls({ statusOnly = false } = {}) {
   render();
   if (offline) offline.disabled = false;
 }
+
+// Header-anchored, non-modal runner controls. The runner lifecycle remains in the lab.
+export function mountRunnerPanel(button, panel) {
+  panel.classList.add("code-runner-panel");
+  panel.setAttribute("role", "dialog");
+  button.setAttribute("aria-haspopup", "dialog");
+  button.setAttribute("aria-controls", panel.id);
+  button.setAttribute("popovertarget", panel.id);
+  button.addEventListener("click", event => event.preventDefault());
+  button.setAttribute("aria-expanded", "false");
+  const native = typeof panel.showPopover === "function";
+  if (native) panel.setAttribute("popover", "auto"); else panel.hidden = true;
+  const opened = () => native ? panel.matches(":popover-open") : !panel.hidden;
+  let origin = button;
+  const closeButton = panel.querySelector("[data-close], .close-dialog");
+  const fit = () => {
+    if (!opened()) return;
+    const anchor = button.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const width = viewport?.width ?? window.innerWidth;
+    const height = viewport?.height ?? window.innerHeight;
+    const left = viewport?.offsetLeft ?? 0;
+    const top = viewport?.offsetTop ?? 0;
+    panel.style.top = Math.max(top + 8, Math.min(anchor.bottom + 8, top + height - panel.offsetHeight - 8)) + "px";
+    panel.style.left = Math.max(left + 8, Math.min(anchor.right - panel.offsetWidth, left + width - panel.offsetWidth - 8)) + "px";
+  };
+  function close(restore = false) {
+    if (!opened()) return;
+    if (native) panel.hidePopover(); else panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    if (restore && origin?.isConnected && origin.getClientRects().length) {
+      origin.focus({ preventScroll: true });
+      const rect = origin.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight || rect.left < 0 || rect.right > window.innerWidth)
+        origin.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
+  }
+  function open(from = button) {
+    if (opened()) return;
+    origin = from;
+    if (native) panel.showPopover(); else panel.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    fit();
+    closeButton.focus({ preventScroll: true });
+  }
+  closeButton.addEventListener("click", () => close(true));
+  panel.addEventListener("toggle", () => {
+    button.setAttribute("aria-expanded", String(opened()));
+    fit();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && opened() && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      close(panel.contains(document.activeElement));
+    }
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!native && opened() && !panel.contains(event.target) && !button.contains(event.target))
+      close();
+  });
+  window.addEventListener("resize", fit);
+  window.addEventListener("scroll", fit, { passive: true });
+  window.visualViewport?.addEventListener("resize", fit);
+  window.visualViewport?.addEventListener("scroll", fit);
+  if (typeof window.ResizeObserver === "function") new window.ResizeObserver(fit).observe(panel);
+  return { open, close, opened };
+}
