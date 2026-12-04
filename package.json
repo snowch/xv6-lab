@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:runner-panel": "node tests/runner-panel.cjs",
     "build:editor": "node tools/build-workbench-editor.mjs",
     "test": "node --test tests/*.test.js",
     "serve": "npm run build && python3 -m http.server 8000 --directory .build/site",

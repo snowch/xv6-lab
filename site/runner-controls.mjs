@@ -1,4 +1,5 @@
 // Copyright © 2026 Christopher Snow
+import { mountRunnerPanel } from "./header-controls.mjs";
 import { mountRuntimeRecovery } from "./runtime-recovery.mjs";
 import { saveReadingState } from "./experiment-state.mjs";
 const choices = [5, 15, 30, 60],
@@ -42,11 +43,12 @@ document.addEventListener(
   },
   true,
 );
-const dialog = document.createElement("dialog");
+const dialog = document.createElement("section");
 dialog.id = "code-runner-dialog";
 dialog.setAttribute("aria-labelledby", "runner-title");
-dialog.innerHTML = `<div class="status-heading"><h2 id="runner-title">Code runner</h2><button type="button" data-close>Close</button></div><p data-state role="status">Stopped</p><p>The C compiler and xv6 emulator use this device’s CPU and memory. Prepared tools make later runs faster. Each source lesson run starts a fresh machine. The explorer keeps its machine until you stop it or leave the page.</p><label for="runner-idle">Stop after this long without a run</label><select id="runner-idle">${choices.map((n) => `<option value="${n}">${n} minutes</option>`).join("")}</select><p>Free memory keeps your code, predictions and recorded results. Explorer files and paused machine state are discarded only after you explicitly stop that machine. Browsers do not provide reliable per-runner CPU percentages or total memory measurements.</p><div class="status-actions"><button type="button" class="primary" data-start>Start runner</button><button type="button" data-stop hidden>Free memory</button></div>`;
+dialog.innerHTML = `<div class="status-heading"><h2 id="runner-title">Code runner</h2><button type="button" data-close>Close</button></div><p data-state role="status">Stopped</p><p>The C compiler and xv6 emulator use this device’s CPU and memory. Prepared tools make later runs faster. Each source lesson run starts a fresh machine. The explorer keeps its machine until you stop it or leave the page.</p><label class="runner-timeout" for="runner-idle">Keep ready between runs</label><select id="runner-idle" aria-describedby="runner-idle-note">${choices.map((n) => `<option value="${n}">${n} minutes</option>`).join("")}</select><p class="runner-setting-note" id="runner-idle-note">Frees prepared-tool memory after this time without a run. Saved in this browser.</p><div class="status-actions"><button type="button" data-start>Start code runner</button><button type="button" data-stop hidden>Free memory</button></div><p class="runner-setting-note">Free memory keeps your code, predictions and recorded results. Explorer files and paused machine state are discarded only after you explicitly stop that machine. Browsers do not provide reliable per-runner CPU percentages or total memory measurements.</p>`;
 document.body.append(dialog);
+const runnerPanel = mountRunnerPanel(button, dialog);
 const intro = document.createElement("dialog");
 intro.id = "runner-intro";
 intro.setAttribute("aria-labelledby", "runner-intro-title");
@@ -58,11 +60,11 @@ export const runtimeRecovery = mountRuntimeRecovery({
   beforeOpen() {
     const focus = intro.open
       ? origin
-      : dialog.open
+      : runnerPanel.opened()
         ? button
         : document.activeElement;
     if (intro.open) intro.close("cancel");
-    if (dialog.open) dialog.close();
+    if (runnerPanel.opened()) runnerPanel.close();
     return lastInitiator?.isConnected ? lastInitiator : focus;
   },
   runLabel: "Build & run",
@@ -71,6 +73,7 @@ function render(state = { phase, ready, busy }) {
   const wasActive = ready || busy || phase === "Starting";
   ({ phase, ready, busy } = state);
   summary.textContent = phase;
+  button.dataset.runnerState = phase === "Could not start" ? "unavailable" : phase === "Paused" ? "paused" : busy || phase === "Starting" ? "busy" : ready ? "ready" : "neutral";
   dialog.querySelector("[data-state]").textContent = phase;
   dialog.querySelector("[data-start]").hidden = ready;
   dialog.querySelector("[data-start]").disabled = busy || phase === "Starting";
@@ -236,15 +239,11 @@ export async function freeRunner() {
   else render({ phase: "Stopped", ready: false, busy: false });
 }
 button.onclick = () => {
+  if (runnerPanel.opened()) { runnerPanel.close(true); return; }
   origin = button;
-  dialog.showModal();
+  runnerPanel.open(button);
   if (port) request("status").catch(() => {});
 };
-dialog.querySelector("[data-close]").onclick = () => dialog.close();
-dialog.addEventListener(
-  "close",
-  () => origin?.isConnected && origin.focus({ preventScroll: true }),
-);
 dialog.querySelector("[data-start]").onclick = async () => {
   acknowledge();
   try {
@@ -263,13 +262,16 @@ dialog.querySelector("#runner-idle").onchange = (event) => {
   minutes = Number(event.target.value);
   try {
     localStorage.setItem(key, String(minutes));
-  } catch {}
+    dialog.querySelector("#runner-idle-note").textContent = "Frees prepared-tool memory after this time without a run. Saved in this browser.";
+  } catch {
+    dialog.querySelector("#runner-idle-note").textContent = "Frees prepared-tool memory after this time without a run. The browser could not save this setting.";
+  }
   if (port) request("idle", { minutes }).catch(() => {});
 };
 intro.querySelector("[data-continue]").onclick = () => intro.close("continue");
 intro.querySelector("[data-settings]").onclick = () => {
   intro.close("cancel");
-  dialog.showModal();
+  runnerPanel.open(button);
 };
 intro.addEventListener("cancel", (event) => {
   event.preventDefault();
