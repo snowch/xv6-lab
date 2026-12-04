@@ -163,6 +163,9 @@ header:has(.lab-header-control) :is(nav, .top-actions, .global-nav, .header-acti
   }
 }
 
+/* Labelled controls wrap instead of squeezing into three phone grid columns. */
+header:has(.lab-header-runner) .header-actions { display: flex; }
+
 /* A single-line name stays beside the terminal icon at every state. */
 header button.lab-header-runner > .lab-runner-label { white-space: nowrap; }
 header button.lab-header-runner > #runner-summary { display: none !important; }

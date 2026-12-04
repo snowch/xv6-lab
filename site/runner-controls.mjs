@@ -188,7 +188,9 @@ function connect() {
   };
   request("idle", { minutes }).catch(() => {});
 }
-function request(action, data = {}) {
+// Construction and connection errors must reject, not abort importing this module.
+// A transient browser refusal must leave the lesson editor alive for a real retry.
+async function request(action, data = {}) {
   connect();
   const id = ++sequence;
   return new Promise((resolve, reject) => {

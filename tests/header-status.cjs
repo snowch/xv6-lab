@@ -138,6 +138,84 @@ const { chromium, expect } = require("playwright/test"),
     );
     await phase("ready", "Code runner: ready");
     await shot("real-recovery");
+    // A single constructor refusal is an actual browser exception, not a fake
+    // badge. The failed lightweight status connection must not abort importing
+    // the entire lesson/editor module. Retry genuinely starts the real tools.
+    const transient = await browser.newContext({
+      viewport: { width: 390, height: 950 },
+      serviceWorkers: "block",
+    });
+    try {
+      await transient.addInitScript(() => {
+        let failed = false;
+        const name =
+          typeof SharedWorker === "function" ? "SharedWorker" : "Worker";
+        const Native = window[name];
+        window[name] = new Proxy(Native, {
+          construct(target, args, newTarget) {
+            if (!failed && String(args[0]).includes("runner-host.js")) {
+              failed = true;
+              window.runnerConstructorFailure = true;
+              throw new DOMException(
+                "Runner temporarily blocked by browser",
+                "SecurityError",
+              );
+            }
+            return Reflect.construct(target, args, newTarget);
+          },
+        });
+      });
+      const q = await transient.newPage(),
+        errors = [];
+      q.on("pageerror", (error) => errors.push(error.message));
+      await q.goto(url);
+      const runner = q.locator("#code-runner-open");
+      await expect(runner).toHaveAttribute("data-runner-status", "unavailable");
+      assert.equal(
+        await q.evaluate(() => window.runnerConstructorFailure),
+        true,
+      );
+      await expect(q.locator(".cm-content")).toBeVisible();
+      await expect(q.locator("#build-run")).toBeEnabled();
+      const source = await q.evaluate(
+        async () => (await window.labWorkbench.saveReading()).source,
+      );
+      const edited = source.replace(
+        "Hello from my xv6 program!",
+        "Hello after transient constructor recovery!",
+      );
+      await q.locator(".cm-content").click();
+      await q.keyboard.press("ControlOrMeta+a");
+      await q.keyboard.insertText(edited);
+      await q.screenshot({
+        path: output + "/transient-constructor-failure-editor-retained.png",
+      });
+      await runner.click();
+      await q.locator("[data-start]").click();
+      await expect(runner).toHaveAttribute("data-runner-status", "ready", {
+        timeout: 60000,
+      });
+      await q.locator("#code-runner-dialog [data-close]").click();
+      await expect(q.locator("#build-run")).toBeEnabled();
+      assert.equal(
+        await q.evaluate(
+          async () => (await window.labWorkbench.saveReading()).source,
+        ),
+        edited,
+      );
+      await q.locator("#build-run").click();
+      await expect(q.locator("#terminal")).toContainText(
+        "Hello after transient constructor recovery!",
+        { timeout: 60000 },
+      );
+      await expect(runner).toHaveAttribute("data-runner-status", "ready");
+      assert.deepEqual(errors, []);
+      await q.screenshot({
+        path: output + "/transient-constructor-retry-real-output.png",
+      });
+    } finally {
+      await transient.close();
+    }
     const offlineContext = await browser.newContext({
       viewport: { width: 390, height: 950 },
     });
@@ -176,7 +254,7 @@ const { chromium, expect } = require("playwright/test"),
       await offlineContext.close();
     }
     console.log(
-      "PASS actual HTTP503 preparation and disposable worker failure/retry; real output, learner compiler error remains ready, keyboard/touch and reduced motion",
+      "PASS actual HTTP503 preparation and disposable worker failure/retry; real output, transient constructor failure retains editor and real retry, learner compiler error remains ready, keyboard/touch and reduced motion",
     );
   } finally {
     await context.close();
