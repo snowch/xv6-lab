@@ -22,6 +22,16 @@ const symbols = {
     viewBox: "0 -960 960 960",
     body: '<path d="m389-369 299-299q10.91-11 25.45-11Q728-679 739-668t11 25.58q0 14.58-10.61 25.19L415-292q-10.91 11-25.45 11Q375-281 364-292L221-435q-11-11-11-25.5t11-25.5q11-11 25.67-11 14.66 0 25.33 11l117 117Z"/>',
   },
+  activity: {
+    viewBox: "0 0 16 16",
+    body: '<path d="M8 1.5a6.5 6.5 0 1 0 6.5 6.5H12a4 4 0 1 1-4-4V1.5Z"/>',
+  },
+  neutral: { viewBox: "0 0 16 16", body: '<path d="M4 7h8v2H4z"/>' },
+  pause: { viewBox: "0 0 16 16", body: '<path d="M4 3h3v10H4zM9 3h3v10H9z"/>' },
+  warning: {
+    viewBox: "0 0 16 16",
+    body: '<path d="M7 2h2v8H7zM7 12h2v2H7z"/>',
+  },
   info: {
     viewBox: "0 0 24 24",
     body: '<path d="M11 17h2v-6h-2v6Zm1-15C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2Zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8Zm-1-11h2V7h-2v2Z"/>',
@@ -32,6 +42,37 @@ const icon = (name) =>
 const set = (node, name, value) => {
   if (node.getAttribute(name) !== value) node.setAttribute(name, value);
 };
+
+const badgeSymbols = {
+  ready: "check",
+  busy: "activity",
+  neutral: "neutral",
+  unavailable: "warning",
+  paused: "pause",
+};
+function statusVisual(control, symbol, status = "none") {
+  const update =
+    symbol === "cloud_download" && control.dataset.offlineState === "update";
+  const key = symbol + ":" + status + ":" + update;
+  let visual = control.querySelector(":scope > .lab-header-visual");
+  if (visual?.dataset.key === key) return visual;
+  if (!visual) {
+    visual = document.createElement("span");
+    visual.className = "lab-header-visual";
+    visual.setAttribute("aria-hidden", "true");
+    control.prepend(visual);
+  }
+  visual.dataset.key = key;
+  visual.innerHTML =
+    icon(symbol) +
+    (badgeSymbols[status]
+      ? `<span class="lab-header-badge" data-badge="${status}">${icon(badgeSymbols[status])}</span>`
+      : "") +
+    (update
+      ? '<span class="lab-header-update" aria-hidden="true">↑</span>'
+      : "");
+  return visual;
+}
 
 /** Decorate existing controls; their handlers, storage and verified state stay native. */
 export function mountHeaderControls({ statusOnly = false } = {}) {
@@ -142,23 +183,7 @@ export function mountHeaderControls({ statusOnly = false } = {}) {
     }
     control.classList.add("lab-header-control");
     control.dataset.headerAction = action;
-    const visualKey = symbol + ":" + state;
-    let visual = control.querySelector(":scope > .lab-header-visual");
-    if (!visual || visual.dataset.key !== visualKey) {
-      visual?.remove();
-      visual = document.createElement("span");
-      visual.className = "lab-header-visual";
-      visual.setAttribute("aria-hidden", "true");
-      visual.dataset.key = visualKey;
-      visual.innerHTML =
-        icon(symbol) +
-        (state === "saved"
-          ? `<span class="lab-header-badge" data-badge="saved">${icon("check")}</span>`
-          : state === "update"
-            ? '<span class="lab-header-badge" data-badge="update"></span>'
-            : "");
-      control.append(visual);
-    }
+    const visual = statusVisual(control, symbol, state);
     let caption = control.querySelector(":scope > .lab-header-label");
     if (!caption) {
       caption = document.createElement("span");
@@ -178,7 +203,13 @@ export function mountHeaderControls({ statusOnly = false } = {}) {
         : statusOnly
           ? "App status"
           : "App status and offline access";
-    set(control, "aria-label", label);
+    const availability =
+      action === "offline" ? control.dataset.offlineAvailability : "";
+    set(
+      control,
+      "aria-label",
+      availability ? label + ": " + availability : label,
+    );
     set(control, "title", description ? label + ": " + description : label);
   }
   function decorateRunner() {
@@ -195,38 +226,12 @@ export function mountHeaderControls({ statusOnly = false } = {}) {
         label.append(node);
       }
     }
-    let visual = control.querySelector(":scope > .lab-runner-icon");
-    if (!visual) {
-      visual = document.createElement("span");
-      visual.className = "lab-runner-icon lab-header-visual";
-      visual.setAttribute("aria-hidden", "true");
-      control.prepend(visual);
-    }
-    const state = control.dataset.runnerState || "neutral";
-    const glyph = {
-      neutral: '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/></svg>',
-      busy: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1a5 5 0 1 1-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-      ready: icon("check"),
-      paused: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 3v6m4-6v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-      unavailable: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="6" cy="10" r="1"/></svg>',
-    }[state];
-    if (visual.dataset.key !== state) {
-      visual.dataset.key = state;
-      visual.innerHTML = icon("terminal") + `<span class="lab-header-badge" data-badge="${state}" aria-hidden="true">${glyph}</span>`;
-    }
-    const description = { neutral: "not initialised", busy: "busy", ready: "ready", paused: "paused", unavailable: "unavailable" }[state];
-    const label = "Code runner: " + description;
-    set(control, "aria-label", label);
-    set(control, "title", label);
-    let announcement = document.getElementById("runner-status-announcement");
-    if (!announcement) {
-      announcement = document.createElement("span");
-      announcement.id = "runner-status-announcement";
-      announcement.className = "runner-status-announcement";
-      announcement.setAttribute("role", "status");
-      document.body.append(announcement);
-    }
-    if (announcement.textContent !== label) announcement.textContent = label;
+    statusVisual(
+      control,
+      "terminal",
+      control.dataset.runnerStatus || "neutral",
+    ).classList.add("lab-runner-icon");
+    set(control, "title", control.getAttribute("aria-label"));
   }
   function render() {
     decorateRunner();
@@ -237,7 +242,9 @@ export function mountHeaderControls({ statusOnly = false } = {}) {
     );
     if (!statusOnly && document.getElementById("app-status-summary"))
       set(offline, "aria-describedby", "app-status-summary offline-status");
-    const state = offline?.dataset.offlineState || "none";
+    const state = statusOnly
+      ? "none"
+      : offline?.dataset.offlineBadge || "neutral";
     const description = statusOnly
       ? ""
       : ["app-status-summary", "offline-status"]
@@ -265,7 +272,14 @@ export function mountHeaderControls({ statusOnly = false } = {}) {
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["data-offline-state", "data-runner-state", "aria-label", "title"],
+      attributeFilter: [
+        "data-offline-state",
+        "data-offline-badge",
+        "data-offline-availability",
+        "data-runner-status",
+        "aria-label",
+        "title",
+      ],
     });
   observer.observe(root, {
     attributes: true,
@@ -305,8 +319,12 @@ export function mountRunnerPanel(button, panel) {
     if (!opened()) return;
     if (native) panel.hidePopover(); else panel.hidden = true;
     button.setAttribute("aria-expanded", "false");
-    if (restore && origin?.isConnected && origin.getClientRects().length)
+    if (restore && origin?.isConnected && origin.getClientRects().length) {
       origin.focus({ preventScroll: true });
+      const rect = origin.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight || rect.left < 0 || rect.right > window.innerWidth)
+        origin.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
   }
   function open(from = button) {
     if (opened()) return;

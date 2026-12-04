@@ -38,6 +38,18 @@ const root = path.resolve(".build/site");
           r.right <= innerWidth - 7 && r.bottom <= innerHeight - 7 && el.scrollWidth <= el.clientWidth + 1;
       }));
       await expect(panel.locator("[data-close]")).toBeFocused();
+      if (width === 1280) {
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await expect.poll(() => panel.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(7);
+        await page.keyboard.press("Escape");
+        await expect(panel).toBeHidden();
+        await expect(button).toBeFocused();
+        await expect.poll(() => button.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= innerHeight;
+        })).toBe(true);
+        await button.click();
+      }
       if (process.env.RUNNER_SCREENSHOT_DIR) {
         await fs.mkdir(process.env.RUNNER_SCREENSHOT_DIR, { recursive: true });
         await page.screenshot({ path: path.join(process.env.RUNNER_SCREENSHOT_DIR, `runner-${width}.png`) });

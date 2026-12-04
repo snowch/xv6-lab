@@ -15,7 +15,10 @@ const { chromium, expect } = require("playwright/test"),
     roots[version] = root;
     await fs.mkdir(root);
     for (const file of [
-      "offline.mjs", "header-controls.mjs", "header-controls.LICENSE.txt", "app-status.css",
+      "offline.mjs",
+      "header-controls.mjs",
+      "header-controls.LICENSE.txt",
+      "app-status.css",
       "release-contract.mjs",
       "release-metadata.mjs",
       "experiment-state.mjs",
@@ -29,13 +32,21 @@ const { chromium, expect } = require("playwright/test"),
       path.join(root, "fixture.mjs"),
       `import './experiment-state.mjs';document.body.dataset.version='${version}';window.veto=false;window.labWorkbench={isBusy:()=>window.veto,saveReading:async()=>({code:document.querySelector('#source').value,output:document.querySelector('#output').textContent}),restoreReading:async saved=>{document.querySelector('#source').value=saved.code;document.querySelector('#output').textContent=saved.output;}};dispatchEvent(new Event('lab-workbench-ready'));`,
     );
+    await fs.writeFile(path.join(root, "payload.txt"), "Release " + version);
     releases[version] = await buildOffline(root);
   }
-  let phase = "a";
+  let phase = "a",
+    corrupt = false,
+    blocked = false,
+    connected = true;
   const legacyWorker = "",
     legacyHTML = "";
   const server = createServer(async (req, res) => {
     try {
+      if (!connected) {
+        req.socket?.destroy();
+        return;
+      }
       const url = new URL(req.url, "http://local"),
         name = url.pathname.replace(/^\/lab\//, "") || "index.html";
       if (phase === "legacy") {
@@ -59,6 +70,16 @@ const { chromium, expect } = require("playwright/test"),
           .end(body);
         return;
       }
+      if (blocked && name.endsWith("payload.txt")) {
+        res
+          .writeHead(503, { "Cache-Control": "no-store" })
+          .end("Temporary release interruption");
+        return;
+      }
+      if (corrupt && name.endsWith("payload.txt")) {
+        res.writeHead(200, { "Cache-Control": "no-store" }).end("Corrupt b");
+        return;
+      }
       let root = roots[phase];
       const pin = name.match(/^releases\/([a-f0-9]{64})\//);
       if (pin)
@@ -72,8 +93,8 @@ const { chromium, expect } = require("playwright/test"),
             : name.endsWith(".css")
               ? "text/css"
               : name.endsWith(".json")
-              ? "application/json"
-              : "text/javascript",
+                ? "application/json"
+                : "text/javascript",
           "Cache-Control": "no-store",
         })
         .end(body);
@@ -124,14 +145,74 @@ const { chromium, expect } = require("playwright/test"),
       "Downloaded and ready to use offline",
       { timeout: 30000 },
     );
-    await expect(p.locator("#app-status-open [data-badge='saved']")).toBeVisible();
-    await expect(p.locator("#app-status-open")).toHaveAccessibleDescription(/Downloaded and ready to use offline/);
+    await expect(
+      p.locator("#app-status-open [data-badge='ready']"),
+    ).toBeVisible();
+    await expect(p.locator("#app-status-open")).toHaveAccessibleDescription(
+      /Downloaded and ready to use offline/,
+    );
     await p.locator("#app-status-close").click();
     const q = await context.newPage();
     await q.goto(base + "#two");
     await expect(q.locator("body")).toHaveAttribute("data-version", "a");
     await q.locator("#source").fill("second window edit");
     phase = "b";
+    const newer = await context.newPage();
+    await newer.goto(base + "#newer");
+    await expect(newer.locator("body")).toHaveAttribute("data-version", "b");
+    await newer.locator("#app-status-open").click();
+    await expect(newer.locator("#offline-status")).toContainText(
+      "A different version is saved and ready to use offline.",
+    );
+    await expect(
+      newer.locator("#app-status-open [data-badge='ready']"),
+    ).toBeVisible();
+    await expect(newer.locator("#app-status-open")).toHaveAccessibleName(
+      /Different version saved offline/,
+    );
+    blocked = true;
+    await newer.locator("#download-update").click();
+    await expect(newer.locator("#app-status-open")).toHaveAccessibleName(
+      /Different version saved offline.*paused/i,
+      { timeout: 30000 },
+    );
+    await expect(
+      newer.locator("#app-status-open [data-badge='ready']"),
+    ).toBeVisible();
+    await newer.locator("#cancel-download").click();
+    await expect(newer.locator("#app-status-open")).toHaveAccessibleName(
+      /Different version saved offline$/,
+    );
+    blocked = false;
+    corrupt = true;
+    await newer.locator("#download-update").click();
+    await expect(newer.locator("#app-status-error")).toContainText(
+      /match the release/,
+      { timeout: 30000 },
+    );
+    await expect(
+      newer.locator("#app-status-open [data-badge='ready']"),
+    ).toBeVisible();
+    await expect(newer.locator("#app-status-open")).toHaveAccessibleName(
+      /Different version saved offline/,
+    );
+    await fs.mkdir(".artifacts/header-status", { recursive: true });
+    await newer.screenshot({
+      path: ".artifacts/header-status/prior-copy-retained.png",
+    });
+    connected = false;
+    await context.setOffline(true);
+    const old = await context.newPage();
+    await old.goto(base + "#prior-offline");
+    await expect(old.locator("body")).toHaveAttribute("data-version", "a");
+    await expect(
+      old.locator("#app-status-open [data-badge='ready']"),
+    ).toBeVisible();
+    await old.close();
+    await newer.close();
+    corrupt = false;
+    connected = true;
+    await context.setOffline(false);
     await p.locator("#app-status-open").click();
     await p.locator("#app-status-details").evaluate((n) => (n.open = true));
     await p.locator("#check-update").click();
@@ -139,7 +220,12 @@ const { chromium, expect } = require("playwright/test"),
       "Update offline copy",
       { timeout: 30000 },
     );
-    await expect(p.locator("#app-status-open [data-badge='update']")).toBeVisible();
+    await expect(
+      p.locator("#app-status-open .lab-header-update"),
+    ).toBeVisible();
+    await expect(
+      p.locator("#app-status-open [data-badge='ready']"),
+    ).toBeVisible();
     await p.locator("#download-update").click();
     await expect(p.locator("#restart-update")).toBeVisible({ timeout: 30000 });
     await q.evaluate(() => (window.veto = true));
@@ -199,6 +285,48 @@ const { chromium, expect } = require("playwright/test"),
     await p.reload();
     await expect(p.locator("body")).toHaveAttribute("data-version", "b");
     await context.close();
+    phase = "a";
+    const pendingContext = await browser.newContext(),
+      staged = await pendingContext.newPage();
+    await staged.goto(base + "#staged-only");
+    await expect(staged.locator("body")).toHaveAttribute("data-version", "a");
+    await expect(
+      staged.locator("#app-status-open [data-badge='neutral']"),
+    ).toBeVisible();
+    phase = "b";
+    await staged.locator("#app-status-open").click();
+    await staged
+      .locator("#app-status-details")
+      .evaluate((n) => (n.open = true));
+    await staged.locator("#check-update").click();
+    await expect(staged.locator("#download-update")).toBeEnabled();
+    blocked = true;
+    await staged.locator("#download-update").click();
+    await expect(
+      staged.locator("#app-status-open [data-badge='paused']"),
+    ).toBeVisible({ timeout: 30000 });
+    await staged.locator("#cancel-download").click();
+    await expect(
+      staged.locator("#app-status-open [data-badge='neutral']"),
+    ).toBeVisible();
+    blocked = false;
+    await staged.locator("#download-update").click();
+    await expect(staged.locator("#restart-update")).toBeVisible({
+      timeout: 30000,
+    });
+    await expect(
+      staged.locator("#app-status-open [data-badge='ready']"),
+    ).toBeVisible();
+    await expect(staged.locator("#app-status-open")).toHaveAccessibleName(
+      /ready after restarting/,
+    );
+    await expect(
+      staged.locator("#app-status-open .lab-header-update"),
+    ).toBeVisible();
+    await staged.screenshot({
+      path: ".artifacts/header-status/pending-copy-ready.png",
+    });
+    await pendingContext.close();
     const empty = await browser.newContext(),
       e = await empty.newPage();
     await e.goto(base);
@@ -218,7 +346,7 @@ const { chromium, expect } = require("playwright/test"),
     );
     await empty.close();
     console.log(
-      "PASS empty cache never ready; two-window busy/storage veto; atomic exact-release restart; drafts, output, disclosures and routes restored; updated copy opens offline.",
+      "PASS actual older saved release remains green after failed newer hash; pending-only verified copy ready after restart; empty cache never ready; two-window busy/storage veto; atomic exact-release restart; drafts, output, disclosures and routes restored; updated copy opens offline.",
     );
   } finally {
     await browser.close();

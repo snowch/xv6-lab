@@ -21,6 +21,10 @@ try {
 } catch {}
 const button = document.querySelector("#code-runner-open"),
   summary = document.querySelector("#runner-summary");
+const availability = document.createElement("p");
+availability.className = "lab-header-announcement";
+availability.setAttribute("role", "status");
+document.body.append(availability);
 document.addEventListener(
   "click",
   (event) => {
@@ -70,10 +74,33 @@ export const runtimeRecovery = mountRuntimeRecovery({
   runLabel: "Build & run",
 });
 function render(state = { phase, ready, busy }) {
+  const focusedAction = document.activeElement;
   const wasActive = ready || busy || phase === "Starting";
   ({ phase, ready, busy } = state);
   summary.textContent = phase;
-  button.dataset.runnerState = phase === "Could not start" ? "unavailable" : phase === "Paused" ? "paused" : busy || phase === "Starting" ? "busy" : ready ? "ready" : "neutral";
+  // Availability belongs to the actual host and its current execution owner.
+  const status =
+    phase === "Could not start"
+      ? "unavailable"
+      : busy && phase === "Paused"
+        ? "paused"
+        : busy || phase === "Starting"
+          ? "busy"
+          : ready
+            ? "ready"
+            : "neutral";
+  if (button.dataset.runnerStatus !== status) {
+    const label = {
+      ready: "ready",
+      unavailable: "unavailable",
+      busy: "busy",
+      paused: "paused",
+      neutral: "not initialised",
+    }[status];
+    button.dataset.runnerStatus = status;
+    button.setAttribute("aria-label", "Code runner: " + label);
+    availability.textContent = "Code runner: " + label;
+  }
   dialog.querySelector("[data-state]").textContent = phase;
   dialog.querySelector("[data-start]").hidden = ready;
   dialog.querySelector("[data-start]").disabled = busy || phase === "Starting";
@@ -82,6 +109,9 @@ function render(state = { phase, ready, busy }) {
   dialog.querySelector("[data-stop]").textContent = busy
     ? "Stop code and free memory"
     : "Free memory";
+  if (runnerPanel.opened() && dialog.contains(focusedAction) &&
+      (focusedAction.hidden || focusedAction.disabled))
+    dialog.querySelector("[data-close]").focus({ preventScroll: true });
   window.dispatchEvent(
     new window.CustomEvent("code-runner-state", { detail: state }),
   );
@@ -141,6 +171,7 @@ function connect() {
       );
     }
     requests.clear();
+    render({ phase: "Could not start", ready: false, busy: false });
     runtimeRecovery.open();
   };
   host.onerror = (event) => {
@@ -163,12 +194,16 @@ function connect() {
   };
   request("idle", { minutes }).catch(() => {});
 }
-function request(action, data = {}) {
+// Construction and connection errors must reject, not abort importing this module.
+// A transient browser refusal must leave the lesson editor alive for a real retry.
+async function request(action, data = {}) {
   connect();
   const id = ++sequence;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       requests.delete(id);
+      if (action === "prepare" || action === "acquire")
+        render({ phase: "Could not start", ready: false, busy: false });
       reject(
         Object.assign(
           Error("Runner preparation timed out. Reconnect and try again."),
@@ -177,7 +212,14 @@ function request(action, data = {}) {
       );
     }, 120000);
     requests.set(id, { action, resolve, reject, timer });
-    port.postMessage({ id, action, ...data });
+    try {
+      port.postMessage({ id, action, ...data });
+    } catch (error) {
+      clearTimeout(timer);
+      requests.delete(id);
+      render({ phase: "Could not start", ready: false, busy: false });
+      reject(Object.assign(error, { runtimeLoad: true }));
+    }
   });
 }
 let sessionAcknowledged = false;
@@ -221,6 +263,10 @@ export async function acquireRunner() {
     throw error;
   }
 }
+export const invalidateRunner = () => {
+  render({ phase: "Could not start", ready: false, busy: false });
+  return port ? request("invalidate").catch(() => {}) : Promise.resolve();
+};
 export const releaseRunner = () =>
   port ? request("release").catch(() => {}) : Promise.resolve();
 export const runnerPhase = (value) =>
@@ -290,6 +336,7 @@ window.xv6Runner = {
 };
 
 // A light status connection can attach to tools kept by another lesson. It downloads no WASM.
+render();
 request("status").catch(() => {});
 
 intro.addEventListener("close", () =>
