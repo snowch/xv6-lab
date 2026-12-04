@@ -61,7 +61,12 @@ onmessage = async ({ data }) => {
     postMessage({
       type: "error",
       message: error.message,
-      category: phase === "loading" ? "asset" : "compile",
+      category:
+        phase === "loading" ||
+        error instanceof WebAssembly.CompileError ||
+        error instanceof WebAssembly.LinkError
+          ? "asset"
+          : "compile",
     });
   }
 };

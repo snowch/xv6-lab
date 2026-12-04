@@ -9,6 +9,10 @@ const base = new URL(
 );
 const running = document.querySelector('meta[name="gpu-release"]').content;
 const dialog = $("app-status-dialog");
+const offlineAnnouncement = document.createElement("p");
+offlineAnnouncement.className = "lab-header-announcement";
+offlineAnnouncement.setAttribute("role", "status");
+document.body.append(offlineAnnouncement);
 let registration,
   worker,
   latest,
@@ -188,7 +192,54 @@ function render() {
     status = "Couldn’t verify the offline copy";
   // Keep the existing update/offline status slots for older pinned clients,
   // but expose one message under Course status in the current interface.
-  $("app-status-open").dataset.offlineState = transferring ? "busy" : (available || relevantPending || ready) ? "update" : downloaded && !(typeof checkingCopy !== "undefined" && checkingCopy) ? "saved" : "none";
+  $("app-status-open").dataset.offlineState = transferring
+    ? "busy"
+    : available || relevantPending || ready
+      ? "update"
+      : downloaded && !(typeof checkingCopy !== "undefined" && checkingCopy)
+        ? "saved"
+        : "none";
+  const transferFailure =
+    !downloadCancelled &&
+    !downloaded &&
+    Boolean(
+      (job?.error && !job.wanted) ||
+      ($("app-status-error").dataset.source === "download-start" &&
+        $("app-status-error").textContent),
+    );
+  const offlineBadge =
+    active || checkingCopy || cancelling
+      ? "busy"
+      : requested
+        ? "paused"
+        : unavailable || repair || transferFailure
+          ? "unavailable"
+          : downloaded
+            ? "ready"
+            : "neutral";
+  const offlineAvailability =
+    active || cancelling
+      ? "Download in progress"
+      : checkingCopy
+        ? "Checking saved files"
+        : requested
+          ? "Download paused"
+          : unavailable
+            ? "Offline downloads unavailable"
+            : repair
+              ? "Offline copy needs repair"
+              : transferFailure
+                ? "Offline download failed"
+                : downloaded
+                  ? "Current offline copy ready"
+                  : otherCourseDownloaded
+                    ? "Different version saved offline"
+                    : "Not downloaded for offline use";
+  const offlineButton = $("app-status-open");
+  if (offlineButton.dataset.offlineBadge !== offlineBadge)
+    offlineAnnouncement.textContent = "Offline: " + offlineAvailability;
+  offlineButton.dataset.offlineBadge = offlineBadge;
+  offlineButton.dataset.offlineAvailability = offlineAvailability;
   $("version-status").textContent = status;
   $("course-ready-icon").toggleAttribute(
     "hidden",

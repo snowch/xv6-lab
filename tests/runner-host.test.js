@@ -70,6 +70,12 @@ test("prepared host protects busy/paused ownership and expires only unused prepa
     (await ask(b, "acquire")).error.message,
     /another course window/i,
   );
+  await ask(b, "invalidate");
+  assert.equal((await ask(a, "status")).result.phase, "Paused");
+  await ask(a, "invalidate");
+  assert.equal((await ask(a, "status")).result.phase, "Could not start");
+  assert.equal((await ask(a, "status")).result.ready, false);
+  await ask(a, "acquire");
   await ask(a, "release");
   assert.equal((await ask(a, "status")).result.phase, "Ready");
   now += 31 * 60000;

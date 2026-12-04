@@ -10,7 +10,7 @@
     "test:browser": "node tests/browser.cjs",
     "build:lessons": "node tools/build-lesson-pages.mjs",
     "build": "node tools/build-site.mjs",
-    "test:shared": "npm run build && node tests/update-browser.cjs && node tests/shared-offline.cjs"
+    "test:shared": "npm run build && node tests/header-status.cjs && node tests/update-browser.cjs && node tests/shared-offline.cjs"
   },
   "devDependencies": {
     "@codemirror/lang-cpp": "^6.0.3",

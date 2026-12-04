@@ -2,6 +2,7 @@ import "../shared-course.mjs";
 import {
   acquireRunner,
   releaseRunner,
+  invalidateRunner,
   runnerPhase,
   runtimeRecovery,
 } from "../runner-controls.mjs";
@@ -255,14 +256,29 @@ async function build(runAfter) {
   }
 
   const exercise = kind,
-    source = drafts.get(kind),
+    source = drafts.get(kind);
+  let worker;
+  try {
     worker = new Worker(
       new URL("./build-worker.js?v=guest4", import.meta.url),
-      {
-        type: "module",
-      },
-    ),
-    job = { worker, exercise, source, runAfter };
+      { type: "module" },
+    );
+  } catch (error) {
+    document.body.dataset.buildState = "error";
+    $("build-diagnostics").hidden = false;
+    $("build-diagnostics").querySelector("h3").textContent =
+      "Code runner files unavailable";
+    say(
+      "build-messages",
+      error.message + ". Your source and previous result are kept.",
+    );
+    void invalidateRunner();
+    runtimeRecovery.open();
+    activity("Could not start the compiler. See Build error below the editor.");
+    controls();
+    return;
+  }
+  const job = { worker, exercise, source, runAfter };
   buildJob = job;
   document.body.dataset.buildState = "building";
   $("build-diagnostics").hidden = true;
@@ -294,9 +310,12 @@ async function build(runAfter) {
         message +
           " Your source and previous result are kept. Reload the lesson online, then choose Build & run.",
       );
+      void invalidateRunner();
       runtimeRecovery.open();
-    } else editor.diagnostic(message);
-    void releaseRunner();
+    } else {
+      editor.diagnostic(message);
+      void releaseRunner();
+    }
     activity("Build failed. See Build error below the editor.");
     controls();
   };
@@ -304,6 +323,7 @@ async function build(runAfter) {
     () =>
       fail(
         "Compiler assets took too long to download. Check your connection and try again.",
+        "asset",
       ),
     120000,
   );
@@ -410,11 +430,15 @@ function evidence() {
 }
 function stopRun(
   message = "Run stopped. Source and the last valid build are kept.",
+  infrastructure = false,
 ) {
   if (!machine?.worker) return;
   machine.worker.terminate();
   machine.worker = null;
-  void releaseRunner();
+  if (infrastructure) {
+    void invalidateRunner();
+    runtimeRecovery.open();
+  } else void releaseRunner();
   say("run-status", "Stopped");
   say("run-message", message);
   activity(message);
@@ -436,15 +460,25 @@ async function runBuild(record, assets) {
   }
   void runnerPhase("Running");
   machine?.worker?.terminate();
-  const worker = new Worker(new URL("../worker.js?v=guest4", import.meta.url), {
-    type: "module",
-  });
+  let worker;
+  try {
+    worker = new Worker(new URL("../worker.js?v=guest4", import.meta.url), {
+      type: "module",
+    });
+  } catch (error) {
+    void invalidateRunner();
+    runtimeRecovery.open();
+    activity(error.message);
+    controls();
+    return;
+  }
   const run = {
     worker,
     exercise: record.exercise,
     source: record.source,
     output: "",
     started: false,
+    runtimeReady: false,
     trace: "entry",
     observePid: lessons[record.exercise].observePid,
     processSnapshot: null,
@@ -475,15 +509,18 @@ async function runBuild(record, assets) {
         "The emulator stopped: " +
           event.message +
           ". Restore or edit the source, then build again.",
+        true,
       );
   };
   worker.onmessage = ({ data }) => {
     if (machine !== run || !run.worker) return;
+    if (data.type === "ready") run.runtimeReady = true;
     if (data.type === "error") {
       stopRun(
         "The emulator reported: " +
           data.message +
           ". Inspect the output, edit the source, and build again.",
+        !run.runtimeReady,
       );
       return;
     }

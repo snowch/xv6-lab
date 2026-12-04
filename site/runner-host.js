@@ -190,6 +190,19 @@ function attach(port) {
       } else if (action === "phase") {
         if (owner === port) setPhase(data.phase);
         result = true;
+      } else if (action === "invalidate") {
+        // The current owner reports a genuine disposable-worker initialization
+        // failure. Do not invalidate another window's live machine.
+        if (owner === port) {
+          controller?.abort();
+          generation++;
+          pending = undefined;
+          prepared = undefined;
+          owner = undefined;
+          clearTimeout(timer);
+          setPhase("Could not start");
+        }
+        result = true;
       } else if (action === "release") {
         if (owner === port) {
           owner = undefined;

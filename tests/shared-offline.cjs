@@ -64,7 +64,16 @@ const { chromium, expect } = require("playwright/test"),
     await expect(p.locator("#runner-intro")).toBeVisible();
     await p.keyboard.press("Escape");
     assert.equal(wasmRequests, 0);
-    for (const width of [320, 390, 820, 1440])
+    await expect(p.locator("#code-runner-open")).toHaveAttribute(
+      "data-runner-status",
+      "neutral",
+    );
+    await expect(p.locator("#app-status-open")).toHaveAttribute(
+      "data-offline-badge",
+      "neutral",
+    );
+    await fs.mkdir(".artifacts/header-status", { recursive: true });
+    for (const width of [320, 360, 390, 768, 820, 1440])
       for (const theme of ["light", "dark"]) {
         await p.setViewportSize({ width, height: 1000 });
         await p.evaluate(
@@ -79,6 +88,23 @@ const { chromium, expect } = require("playwright/test"),
         );
         for (const id of ["code-runner-open", "app-status-open", "theme"])
           await expect(p.locator("#" + id)).toBeVisible();
+        for (const id of ["code-runner-open", "app-status-open"]) {
+          const control = p.locator("#" + id),
+            badge = control.locator(".lab-header-badge"),
+            icon = control.locator(".lab-header-visual");
+          const b = await badge.boundingBox(),
+            i = await icon.boundingBox(),
+            c = await control.boundingBox();
+          assert.equal(b.width, 15);
+          assert.equal(b.height, 15);
+          assert.equal(b.x + b.width - i.x - i.width, 5);
+          assert.equal(b.y + b.height - i.y - i.height, 3);
+          assert(c.height >= 44 && c.x + c.width <= width);
+          assert(!(await control.innerText()).includes("\n"));
+        }
+        await p.screenshot({
+          path: `.artifacts/header-status/${width}-${theme}.png`,
+        });
         const contrast = await p.evaluate(() => {
           const rgb = (value) => (value.match(/[\d.]+/g) || []).map(Number);
           const luminance = (values) =>
@@ -125,10 +151,19 @@ const { chromium, expect } = require("playwright/test"),
       { timeout: 30000 },
     );
     await p.locator("#download-update").click();
+    await expect(p.locator("#app-status-open")).toHaveAttribute(
+      "data-offline-badge",
+      "busy",
+    );
     await expect(p.locator("#offline-status")).toContainText(
       "Downloaded and ready to use offline",
       { timeout: 120000 },
     );
+    await expect(p.locator("#app-status-open")).toHaveAttribute(
+      "data-offline-badge",
+      "ready",
+    );
+    await p.screenshot({ path: ".artifacts/header-status/offline-ready.png" });
     await context.close();
     context = null;
     server.closeAllConnections();
@@ -144,6 +179,10 @@ const { chromium, expect } = require("playwright/test"),
     await expect(p.locator("#runner-summary")).toHaveText("Ready", {
       timeout: 60000,
     });
+    await expect(p.locator("#code-runner-open")).toHaveAttribute(
+      "data-runner-status",
+      "ready",
+    );
     await p.locator("#code-runner-dialog [data-close]").click();
     await p.locator("#build-run").click();
     await expect(p.locator("#terminal")).toContainText(
@@ -153,6 +192,10 @@ const { chromium, expect } = require("playwright/test"),
     await expect(p.locator("#runner-summary")).toHaveText("Ready", {
       timeout: 60000,
     });
+    await expect(p.locator("#code-runner-open")).toHaveAttribute(
+      "data-runner-status",
+      "ready",
+    );
     await expect(p.locator("#runner-intro")).toBeHidden();
     const source = await p
       .evaluate(() => window.labWorkbench.saveReading())
@@ -173,6 +216,10 @@ const { chromium, expect } = require("playwright/test"),
     await expect(p.locator("#runner-summary")).toHaveText("Ready", {
       timeout: 60000,
     });
+    await expect(p.locator("#code-runner-open")).toHaveAttribute(
+      "data-runner-status",
+      "ready",
+    );
     const output = await p.locator("#terminal").textContent();
     await p.evaluate(() => {
       const set = Storage.prototype.setItem;
@@ -206,23 +253,40 @@ const { chromium, expect } = require("playwright/test"),
     await expect(p.locator("#runner-summary")).toHaveText("Ready", {
       timeout: 60000,
     });
+    await expect(p.locator("#code-runner-open")).toHaveAttribute(
+      "data-runner-status",
+      "ready",
+    );
     await p.goto(base + "explorer/#console");
     await p.locator("#flow-next").click();
     await expect(p.locator("#status")).toHaveText("Stopped at sys_write", {
       timeout: 60000,
     });
     await expect(p.locator("#runner-summary")).toHaveText("Paused");
+    await expect(p.locator("#code-runner-open")).toHaveAttribute(
+      "data-runner-status",
+      "paused",
+    );
+    await p.screenshot({ path: ".artifacts/header-status/real-paused.png" });
     await p.locator("#code-runner-open").click();
     p.once("dialog", (d) => d.dismiss());
     await p.locator("[data-stop]").click();
     await expect(p.locator("#status")).toHaveText("Stopped at sys_write");
     await expect(p.locator("#runner-summary")).toHaveText("Paused");
+    await expect(p.locator("#code-runner-open")).toHaveAttribute(
+      "data-runner-status",
+      "paused",
+    );
     p.once("dialog", (d) => d.accept());
     await p.locator("[data-stop]").click();
     await expect(p.locator("#runner-summary")).toHaveText("Stopped", {
       timeout: 15000,
     });
     await expect(p.locator("#status")).toHaveText("Machine stopped");
+    await expect(p.locator("#code-runner-open")).toHaveAttribute(
+      "data-runner-status",
+      "neutral",
+    );
     assert.deepEqual(errors, []);
     console.log(
       "PASS first-use no-fetch cancellation; 4 widths × 2 themes; cold closed-browser/server offline user+kernel compilation; real edited output and restored code/evidence/completion; unvisited pages; real paused explorer retained until confirmed stop.",
