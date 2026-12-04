@@ -323,7 +323,7 @@ export function mountRunnerPanel(button, panel) {
       origin.focus({ preventScroll: true });
       const rect = origin.getBoundingClientRect();
       if (rect.top < 0 || rect.bottom > window.innerHeight || rect.left < 0 || rect.right > window.innerWidth)
-        origin.scrollIntoView({ block: "nearest", inline: "nearest" });
+        origin.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     }
   }
   function open(from = button) {
