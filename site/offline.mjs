@@ -199,9 +199,14 @@ function render() {
       : downloaded && !(typeof checkingCopy !== "undefined" && checkingCopy)
         ? "saved"
         : "none";
+  // A complete older release remains genuinely available offline. Failure to
+  // save the newly opened release does not invalidate that verified copy.
+  const verifiedPending = Boolean(ready && snapshot.pendingSaved);
+  const verifiedOffline =
+    downloaded || otherCourseDownloaded || verifiedPending;
   const transferFailure =
     !downloadCancelled &&
-    !downloaded &&
+    !verifiedOffline &&
     Boolean(
       (job?.error && !job.wanted) ||
       ($("app-status-error").dataset.source === "download-start" &&
@@ -212,11 +217,13 @@ function render() {
       ? "busy"
       : requested
         ? "paused"
-        : unavailable || repair || transferFailure
+        : unavailable
           ? "unavailable"
-          : downloaded
+          : verifiedOffline
             ? "ready"
-            : "neutral";
+            : repair || transferFailure
+              ? "unavailable"
+              : "neutral";
   const offlineAvailability =
     active || cancelling
       ? "Download in progress"
@@ -226,15 +233,17 @@ function render() {
           ? "Download paused"
           : unavailable
             ? "Offline downloads unavailable"
-            : repair
-              ? "Offline copy needs repair"
-              : transferFailure
-                ? "Offline download failed"
-                : downloaded
-                  ? "Current offline copy ready"
-                  : otherCourseDownloaded
-                    ? "Different version saved offline"
-                    : "Not downloaded for offline use";
+            : downloaded
+              ? "Current offline copy ready"
+              : otherCourseDownloaded
+                ? "Different version saved offline"
+                : verifiedPending
+                  ? "Downloaded update is ready after restarting"
+                  : repair
+                    ? "Offline copy needs repair"
+                    : transferFailure
+                      ? "Offline download failed"
+                      : "Not downloaded for offline use";
   const offlineButton = $("app-status-open");
   if (offlineButton.dataset.offlineBadge !== offlineBadge)
     offlineAnnouncement.textContent = "Offline: " + offlineAvailability;
