@@ -2,6 +2,7 @@ import "./shared-course.mjs";
 import {
   acquireRunner,
   releaseRunner,
+  invalidateRunner,
   runnerPhase,
   runtimeRecovery,
 } from "./runner-controls.mjs";
@@ -648,9 +649,18 @@ async function boot(keepPending = false) {
   guide(
     "Booting a real kernel. This can take a little while; you don’t need to type anything yet.",
   );
-  worker = new Worker(new URL("./worker.js?v=learner-flow1", import.meta.url), {
-    type: "module",
-  });
+  try {
+    worker = new Worker(
+      new URL("./worker.js?v=learner-flow1", import.meta.url),
+      { type: "module" },
+    );
+  } catch (failure) {
+    worker = null;
+    void invalidateRunner();
+    error(failure.message);
+    controls();
+    return;
+  }
   worker.onmessage = ({ data }) => {
     switch (data.type) {
       case "ready":
@@ -752,7 +762,7 @@ async function boot(keepPending = false) {
         break;
       case "error":
         if (data.fatal) {
-          stopWorker();
+          stopWorker(!ready);
           error(
             "The emulator stopped: " +
               data.message +
@@ -763,7 +773,7 @@ async function boot(keepPending = false) {
     }
   };
   worker.onerror = (event) => {
-    stopWorker();
+    stopWorker(true);
     error(
       event.message ||
         "The machine stopped unexpectedly. Boot xv6 to try again.",
@@ -772,10 +782,11 @@ async function boot(keepPending = false) {
   controls();
   send("boot", { assets });
 }
-function stopWorker() {
+function stopWorker(infrastructure = false) {
   worker?.terminate();
   worker = null;
-  void releaseRunner();
+  if (infrastructure) void invalidateRunner();
+  else void releaseRunner();
   ready = false;
   running = false;
   shellReady = false;
